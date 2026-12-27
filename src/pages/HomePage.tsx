@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { Instagram, Facebook, Youtube } from 'lucide-react';
 import Hero from '../components/Hero';
 import Header from '../components/Header';
 import Marquee from '../components/Marquee';
@@ -94,6 +95,40 @@ export default function HomePage() {
           <div className="text-muted text-[10px] uppercase tracking-[0.4em]">
             © Moka Studio
           </div>
+
+          <nav aria-label="Social links" className="flex flex-wrap items-center gap-6">
+            <a
+              href="https://www.instagram.com/moka.animation/"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Moka Studio on Instagram"
+              className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.3em] text-white/60 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-white rounded py-1"
+            >
+              <Instagram size={13} aria-hidden="true" />
+              <span>Instagram</span>
+            </a>
+            <a
+              href="https://www.facebook.com/Moka.animation/"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Moka Studio on Facebook"
+              className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.3em] text-white/60 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-white rounded py-1"
+            >
+              <Facebook size={13} aria-hidden="true" />
+              <span>Facebook</span>
+            </a>
+            <a
+              href="https://www.youtube.com/@MokaAnimaiotn"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Moka Studio on YouTube"
+              className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.3em] text-white/60 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-white rounded py-1"
+            >
+              <Youtube size={14} aria-hidden="true" />
+              <span>YouTube</span>
+            </a>
+          </nav>
+
           <div className="text-white/55 text-[10px] uppercase tracking-[0.4em]">
             Beyond Motion
           </div>

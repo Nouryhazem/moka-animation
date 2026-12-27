@@ -7,6 +7,8 @@ import {
   BookOpen,
   ArrowRight,
   Instagram,
+  Facebook,
+  Youtube,
   X
 } from 'lucide-react';
 import { useMedia } from '../context/MediaContext';
@@ -195,16 +197,34 @@ export default function Contact({ onClose, isSection = false }: ContactProps) {
               <a
                 href="https://www.instagram.com/moka.animation/"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 aria-label="Moka Studio on Instagram"
                 className="hover:scale-110 transition-transform focus-visible:outline-2 focus-visible:outline-white rounded"
               >
                 <Instagram size={18} className="text-foreground/85" />
               </a>
               <a
+                href="https://www.facebook.com/Moka.animation/"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Moka Studio on Facebook"
+                className="hover:scale-110 transition-transform focus-visible:outline-2 focus-visible:outline-white rounded"
+              >
+                <Facebook size={18} className="text-foreground/85" />
+              </a>
+              <a
+                href="https://www.youtube.com/@MokaAnimaiotn"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Moka Studio on YouTube"
+                className="hover:scale-110 transition-transform focus-visible:outline-2 focus-visible:outline-white rounded"
+              >
+                <Youtube size={19} className="text-foreground/85" />
+              </a>
+              <a
                 href="https://wa.me/201068318185"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="hover:scale-110 transition-transform focus-visible:outline-2 focus-visible:outline-white rounded"
               >
                 <div className="text-xs font-medium text-foreground/85">WhatsApp</div>

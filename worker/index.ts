@@ -56,7 +56,20 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function adminDeniedHtml(status: number, title: string, detail: string): Response {
+function adminDeniedHtml(
+  status: number,
+  title: string,
+  detail: string,
+  options?: { missingVars?: string[] }
+): Response {
+  const missingList = options?.missingVars?.length
+    ? `<div class="box">
+        <div class="box-title">Required Worker Variables / Secrets</div>
+        <ul>${options.missingVars.map((name) => `<li><code>${escapeHtml(name)}</code></li>`).join('')}</ul>
+        <p class="hint">Set these in Cloudflare Dashboard → Workers &amp; Pages → <strong>moka-animation</strong> → Settings → Variables and Secrets, and protect <code>/admin*</code> and <code>/api/admin*</code> with a Cloudflare Zero Trust Self-Hosted Access application.</p>
+      </div>`
+    : '';
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -66,11 +79,19 @@ function adminDeniedHtml(status: number, title: string, detail: string): Respons
   <title>${escapeHtml(title)} | Moka Studio</title>
   <style>
     body { margin:0; min-height:100vh; display:grid; place-items:center; background:#07050d; color:#f4f3f6; font-family:system-ui,-apple-system,sans-serif; padding:24px; }
-    .card { max-width:480px; width:100%; border:1px solid rgba(255,255,255,0.12); border-radius:20px; padding:32px; background:rgba(255,255,255,0.03); }
+    .card { max-width:540px; width:100%; border:1px solid rgba(255,255,255,0.12); border-radius:20px; padding:32px; background:rgba(255,255,255,0.03); }
     .tag { font-size:11px; letter-spacing:0.3em; text-transform:uppercase; color:#a78bfa; margin-bottom:12px; }
     h1 { font-size:22px; font-weight:500; margin:0 0 12px; }
-    p { font-size:14px; line-height:1.6; color:rgba(244,243,246,0.7); margin:0 0 20px; }
-    a { color:#f4f3f6; font-size:12px; letter-spacing:0.2em; text-transform:uppercase; text-decoration:none; border:1px solid rgba(255,255,255,0.2); padding:10px 18px; border-radius:999px; display:inline-block; }
+    p { font-size:14px; line-height:1.6; color:rgba(244,243,246,0.72); margin:0 0 20px; }
+    .box { border:1px solid rgba(167,139,250,0.25); background:rgba(139,92,246,0.08); border-radius:14px; padding:14px 16px; margin:0 0 20px; }
+    .box-title { font-size:11px; text-transform:uppercase; letter-spacing:0.2em; color:#c4b5fd; margin-bottom:8px; }
+    ul { margin:0 0 10px 18px; padding:0; font-size:13px; color:#f4f3f6; }
+    li { margin-bottom:4px; }
+    code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:rgba(255,255,255,0.08); padding:2px 6px; border-radius:6px; font-size:12px; }
+    .hint { font-size:12px; color:rgba(244,243,246,0.68); margin:0; }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; }
+    a { color:#f4f3f6; font-size:12px; letter-spacing:0.18em; text-transform:uppercase; text-decoration:none; border:1px solid rgba(255,255,255,0.2); padding:10px 18px; border-radius:999px; display:inline-block; }
+    a.primary { background:rgba(139,92,246,0.22); border-color:rgba(167,139,250,0.45); color:#ede9fe; }
   </style>
 </head>
 <body>
@@ -78,7 +99,11 @@ function adminDeniedHtml(status: number, title: string, detail: string): Respons
     <div class="tag">Moka Studio Admin</div>
     <h1>${escapeHtml(title)}</h1>
     <p>${escapeHtml(detail)}</p>
-    <a href="/">Return to Portfolio</a>
+    ${missingList}
+    <div class="actions">
+      <a class="primary" href="/admin">Retry Admin</a>
+      <a href="/">Return to Portfolio</a>
+    </div>
   </div>
 </body>
 </html>`;
@@ -223,7 +248,8 @@ async function computeWeakETag(
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
+    try {
+      const url = new URL(request.url);
 
     // 1. Public Health Endpoint
     if (url.pathname === '/api/health') {
@@ -292,19 +318,37 @@ export default {
       if ('error' in auth) {
         const title =
           auth.status === 503
-            ? 'Administration Disabled'
+            ? 'Administration Setup Required'
             : auth.status === 403
               ? 'Access Denied'
               : 'Authentication Required';
-        return adminDeniedHtml(auth.status, title, auth.error);
+        return adminDeniedHtml(auth.status, title, auth.error, {
+          missingVars: auth.missingVars,
+        });
+      }
+
+      if (!env.ASSETS) {
+        return adminDeniedHtml(
+          500,
+          'Static Assets Unavailable',
+          'The Worker ASSETS binding is not available. Rebuild and deploy with Vite static assets enabled.'
+        );
       }
 
       const assetUrl = new URL('/', url.origin);
       const assetResp = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: 'GET' }));
+      if (!assetResp.ok) {
+        return adminDeniedHtml(
+          500,
+          'Admin Shell Unavailable',
+          `Static assets returned HTTP ${assetResp.status}. Redeploy the production build (npm run build) to restore /admin.`
+        );
+      }
+
       const headers = new Headers(assetResp.headers);
       headers.set('Cache-Control', 'no-store, private');
       headers.set('X-Robots-Tag', 'noindex, nofollow');
-      return new Response(assetResp.body, {
+      return new Response(request.method === 'HEAD' ? null : assetResp.body, {
         status: assetResp.status,
         headers,
       });
@@ -315,7 +359,12 @@ export default {
       const auth = await authenticateCloudflareAccess(request, env);
       if ('error' in auth) {
         return jsonResponse(
-          { error: auth.error, configured: auth.configured, authenticated: false },
+          {
+            error: auth.error,
+            configured: auth.configured,
+            authenticated: false,
+            missingVars: auth.missingVars,
+          },
           auth.status,
           ADMIN_NOINDEX_HEADERS
         );
@@ -708,6 +757,31 @@ export default {
       return jsonResponse({ error: 'Not Found' }, 404);
     }
 
-    return env.ASSETS.fetch(request);
+      if (!env.ASSETS) {
+        return jsonResponse({ error: 'Static assets binding is not configured.' }, 500);
+      }
+
+      return env.ASSETS.fetch(request);
+    } catch (error) {
+      console.error('Unhandled Worker error:', error);
+      const pathname = (() => {
+        try {
+          return new URL(request.url).pathname;
+        } catch {
+          return '';
+        }
+      })();
+      if (pathname.startsWith('/api/')) {
+        return jsonResponse({ error: 'Internal server error while processing request.' }, 500);
+      }
+      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+        return adminDeniedHtml(
+          500,
+          'Admin Temporarily Unavailable',
+          'The Worker encountered an unexpected error loading the admin console. Check Worker logs in Cloudflare Dashboard and try again.'
+        );
+      }
+      return new Response('Internal Server Error', { status: 500 });
+    }
   },
 } satisfies ExportedHandler<Env>;

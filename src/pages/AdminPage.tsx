@@ -175,7 +175,11 @@ export default function AdminPage() {
   const [inventory, setInventory] = useState<AdminMediaResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [accessError, setAccessError] = useState<{ status: number; message: string } | null>(null);
+  const [accessError, setAccessError] = useState<{
+    status: number;
+    message: string;
+    missingVars?: string[];
+  } | null>(null);
 
   const [activeSection, setActiveSection] = useState<NavSectionId>('all');
   const [uploadSection, setUploadSection] = useState<MediaSectionId>('ai');
@@ -258,16 +262,28 @@ export default function AdminPage() {
         headers: { Accept: 'application/json' },
       });
 
+      const sessionContentType = (sessionResp.headers.get('content-type') || '').toLowerCase();
+      if (sessionResp.redirected || (!sessionContentType.includes('application/json') && sessionResp.ok)) {
+        setAccessError({
+          status: 401,
+          message:
+            'Your Cloudflare Access session requires re-authentication. Click "Sign In / Reload" to continue.',
+        });
+        setInventory(null);
+        return;
+      }
+
       const sessionPayload = (await sessionResp.json().catch(() => null)) as
-        | (AdminSessionStatus & { error?: string })
+        | (AdminSessionStatus & { error?: string; missingVars?: string[] })
         | null;
 
       if (!sessionResp.ok || !sessionPayload?.authenticated) {
         setAccessError({
-          status: sessionResp.status,
+          status: sessionResp.status || 401,
           message:
             sessionPayload?.error ||
             'Cloudflare Access authentication is required to open the Moka Media Studio.',
+          missingVars: sessionPayload?.missingVars,
         });
         setSession(sessionPayload);
         setInventory(null);
@@ -283,6 +299,17 @@ export default function AdminPage() {
         headers: { Accept: 'application/json' },
       });
 
+      const mediaContentType = (mediaResp.headers.get('content-type') || '').toLowerCase();
+      if (mediaResp.redirected || (!mediaContentType.includes('application/json') && mediaResp.ok)) {
+        setAccessError({
+          status: 401,
+          message:
+            'Your Cloudflare Access session expired while loading media. Click "Sign In / Reload" to continue.',
+        });
+        setInventory(null);
+        return;
+      }
+
       const mediaPayload = (await mediaResp.json().catch(() => null)) as
         | (AdminMediaResponse & { error?: string })
         | null;
@@ -293,10 +320,24 @@ export default function AdminPage() {
 
       setInventory(mediaPayload);
     } catch (err) {
-      setBannerFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to reach media management API.',
-      });
+      const msg = err instanceof Error ? err.message : 'Unable to reach media management API.';
+      const looksLikeAccessRedirect =
+        err instanceof TypeError && /fetch|network/i.test(msg);
+
+      if (isInitial || looksLikeAccessRedirect) {
+        setAccessError({
+          status: looksLikeAccessRedirect ? 401 : 500,
+          message: looksLikeAccessRedirect
+            ? 'Could not verify your Cloudflare Access session (browser blocked a cross-origin Access login redirect). Reload the page to sign in cleanly.'
+            : msg,
+        });
+        setInventory(null);
+      } else {
+        setBannerFeedback({
+          type: 'error',
+          text: msg,
+        });
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -735,7 +776,7 @@ export default function AdminPage() {
   if (accessError) {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl border border-white/10 bg-white/[0.02] p-8">
+        <div className="max-w-lg w-full rounded-2xl border border-white/10 bg-white/[0.02] p-8">
           <div className="w-11 h-11 rounded-full bg-violet-500/15 border border-violet-400/30 flex items-center justify-center mb-5 text-violet-300">
             <Lock size={18} />
           </div>
@@ -744,19 +785,41 @@ export default function AdminPage() {
           </p>
           <h1 className="text-2xl font-medium tracking-tight mb-3">
             {accessError.status === 503
-              ? 'Administration Disabled'
+              ? 'Administration Setup Required'
               : accessError.status === 403
                 ? 'Access Denied'
-                : 'Authentication Required'}
+                : accessError.status >= 500
+                  ? 'Media Library Error'
+                  : 'Authentication Required'}
           </h1>
-          <p className="text-sm text-white/65 leading-relaxed mb-6">{accessError.message}</p>
+          <p className="text-sm text-white/65 leading-relaxed mb-5">{accessError.message}</p>
+
+          {accessError.missingVars && accessError.missingVars.length > 0 && (
+            <div className="mb-6 rounded-xl border border-violet-400/25 bg-violet-500/10 p-4 text-xs text-white/80 space-y-2">
+              <p className="font-medium text-violet-200 uppercase tracking-[0.18em] text-[10px]">
+                Missing Worker Variables / Secrets
+              </p>
+              <ul className="list-disc pl-5 space-y-1 font-mono text-white/90">
+                {accessError.missingVars.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+              <p className="text-white/60 leading-relaxed pt-1">
+                Configure these in Cloudflare Dashboard → Workers &amp; Pages → moka-animation → Settings → Variables and Secrets, and protect <code className="text-violet-200">/admin*</code> and <code className="text-violet-200">/api/admin*</code> in Cloudflare Zero Trust.
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-3">
-            <Link
-              to="/"
-              className="px-5 py-2.5 rounded-full border border-white/20 text-xs uppercase tracking-[0.25em] hover:bg-white hover:text-black transition-colors"
-            >
-              Return to Portfolio
-            </Link>
+            {accessError.status === 401 && (
+              <button
+                type="button"
+                onClick={() => window.location.assign('/admin')}
+                className="px-5 py-2.5 rounded-full bg-violet-500 text-white text-xs uppercase tracking-[0.25em] hover:bg-violet-400 transition-colors cursor-pointer"
+              >
+                Sign In / Reload
+              </button>
+            )}
             <button
               type="button"
               onClick={() => loadAdminData(true)}
@@ -764,6 +827,12 @@ export default function AdminPage() {
             >
               Retry Check
             </button>
+            <Link
+              to="/"
+              className="px-5 py-2.5 rounded-full border border-white/20 text-xs uppercase tracking-[0.25em] hover:bg-white hover:text-black transition-colors"
+            >
+              Return to Portfolio
+            </Link>
           </div>
         </div>
       </div>

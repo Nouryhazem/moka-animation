@@ -5,3 +5,12 @@ coverage/
 .DS_Store
 *.log
 .env*
+!.env.example
+.wrangler/
+
+# Keep videos outside the GitHub repository and website build
+*.webm
+*.mp4
+*.mov
+*.m4v
+.local-projects-metadata.json

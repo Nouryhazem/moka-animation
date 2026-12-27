@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 
 interface AudioContextType {
   isMuted: boolean;
@@ -14,36 +14,39 @@ interface AudioContextType {
 const AudioContext = createContext<AudioContextType | undefined>(undefined);
 
 const SOUNDS = {
-  hover: 'https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3', // Subtle mechanical click
-  click: 'https://assets.mixkit.co/active_storage/sfx/2569/2569-preview.mp3', // Punchier tech click
-  whoosh: 'https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3', // Very light air whoosh
-  tone: 'https://assets.mixkit.co/active_storage/sfx/2578/2578-preview.mp3' // Minimalist clean tone
+  hover: 'https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3',
+  click: 'https://assets.mixkit.co/active_storage/sfx/2569/2569-preview.mp3',
+  whoosh: 'https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3',
+  tone: 'https://assets.mixkit.co/active_storage/sfx/2578/2578-preview.mp3'
 };
 
 export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isMuted, setIsMuted] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
-  const audioRefs = useRef<{ [key: string]: HTMLAudioElement }>({});
+  const audioRefs = useRef<Partial<Record<keyof typeof SOUNDS, HTMLAudioElement>>>({});
+  const webAudioCtxRef = useRef<AudioContext | null>(null);
+  const soundsLoadedRef = useRef(false);
 
+  // Defer preloading external audio SFX until the user actually interacts
   useEffect(() => {
-    // Preload sounds
+    if (!hasInteracted || soundsLoadedRef.current) return;
+    soundsLoadedRef.current = true;
+
     Object.entries(SOUNDS).forEach(([key, url]) => {
       const audio = new Audio(url);
-      audio.preload = 'auto';
-      audioRefs.current[key] = audio;
+      audio.preload = 'metadata';
+      audioRefs.current[key as keyof typeof SOUNDS] = audio;
     });
+  }, [hasInteracted]);
 
-    // Auto-detect first interaction to enable audio context
+  useEffect(() => {
     const handleFirstInteraction = () => {
       setHasInteracted(true);
-      window.removeEventListener('click', handleFirstInteraction);
-      window.removeEventListener('keydown', handleFirstInteraction);
-      window.removeEventListener('touchstart', handleFirstInteraction);
     };
 
-    window.addEventListener('click', handleFirstInteraction);
-    window.addEventListener('keydown', handleFirstInteraction);
-    window.addEventListener('touchstart', handleFirstInteraction);
+    window.addEventListener('click', handleFirstInteraction, { once: true, passive: true });
+    window.addEventListener('keydown', handleFirstInteraction, { once: true, passive: true });
+    window.addEventListener('touchstart', handleFirstInteraction, { once: true, passive: true });
 
     return () => {
       window.removeEventListener('click', handleFirstInteraction);
@@ -52,24 +55,32 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  const playSound = (name: keyof typeof SOUNDS, volume: number) => {
+  const playSound = useCallback((name: keyof typeof SOUNDS, volume: number) => {
     if (isMuted || !hasInteracted) return;
     const audio = audioRefs.current[name];
     if (audio) {
       audio.currentTime = 0;
       audio.volume = volume;
-      audio.play().catch(() => {
-        // Handle potential autoplay restriction
-      });
+      audio.play().catch(() => {});
     }
-  };
+  }, [hasInteracted, isMuted]);
 
-  const toggleMute = () => setIsMuted(prev => !prev);
+  const toggleMute = useCallback(() => setIsMuted((prev) => !prev), []);
 
-  const playSyntheticSound = (freq: number, duration: number, vol: number) => {
+  const playSyntheticSound = useCallback((freq: number, duration: number, vol: number) => {
     if (isMuted || !hasInteracted) return;
     try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+
+      if (!webAudioCtxRef.current || webAudioCtxRef.current.state === 'closed') {
+        webAudioCtxRef.current = new Ctx();
+      }
+      const audioCtx = webAudioCtxRef.current;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+
       const oscillator = audioCtx.createOscillator();
       const gainNode = audioCtx.createGain();
 
@@ -83,28 +94,42 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       oscillator.start();
       oscillator.stop(audioCtx.currentTime + duration);
-    } catch (e) {
-      console.error('Audio Context Error', e);
+    } catch {
+      // Ignore WebAudio fallback errors on restricted environments
     }
-  };
+  }, [hasInteracted, isMuted]);
+
+  const playHover = useCallback(() => {
+    playSound('hover', 0.05);
+    playSyntheticSound(880, 0.05, 0.02);
+  }, [playSound, playSyntheticSound]);
+
+  const playClick = useCallback(() => {
+    playSound('click', 0.12);
+    playSyntheticSound(440, 0.1, 0.02);
+  }, [playSound, playSyntheticSound]);
+
+  const playWhoosh = useCallback(() => {
+    playSound('whoosh', 0.08);
+  }, [playSound]);
+
+  const playTone = useCallback(() => {
+    playSound('tone', 0.15);
+  }, [playSound]);
 
   return (
-    <AudioContext.Provider value={{ 
-      isMuted, 
-      toggleMute, 
-      playHover: () => {
-        playSound('hover', 0.05);
-        playSyntheticSound(880, 0.05, 0.02);
-      },
-      playClick: () => {
-        playSound('click', 0.12);
-        playSyntheticSound(440, 0.1, 0.02);
-      },
-      playWhoosh: () => playSound('whoosh', 0.08),
-      playTone: () => playSound('tone', 0.15),
-      hasInteracted,
-      setHasInteracted
-    }}>
+    <AudioContext.Provider
+      value={{
+        isMuted,
+        toggleMute,
+        playHover,
+        playClick,
+        playWhoosh,
+        playTone,
+        hasInteracted,
+        setHasInteracted,
+      }}
+    >
       {children}
     </AudioContext.Provider>
   );

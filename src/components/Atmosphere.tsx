@@ -1,73 +1,63 @@
-import React, { useMemo } from 'react';
-import { motion, useScroll, useTransform, useSpring } from 'motion/react';
+import { useMemo } from 'react';
+import { motion, useReducedMotion, useScroll, useTransform, useSpring } from 'motion/react';
+import { useDeviceCapabilities } from '../utils/videoManager';
 
 const COLORS = [
-  'rgba(255, 255, 255, 0.5)',     // Soft White
-  'rgba(255, 220, 150, 0.4)',     // Warm
-  'rgba(150, 200, 255, 0.4)',     // Cool
+  'rgba(255, 255, 255, 0.35)',
+  'rgba(255, 220, 150, 0.28)',
+  'rgba(150, 200, 255, 0.28)',
 ];
 
 export default function Atmosphere() {
+  const prefersReducedMotion = useReducedMotion();
+  const { isLowPower } = useDeviceCapabilities();
   const { scrollY } = useScroll();
-  
-  // Create smooth scroll reactions for 3 layers of parallax
-  const bgScroll = useTransform(scrollY, [0, 5000], [0, -30]);
-  const midScroll = useTransform(scrollY, [0, 5000], [0, -50]);
-  const fgScroll = useTransform(scrollY, [0, 5000], [0, -80]);
+
+  const bgScroll = useTransform(scrollY, [0, 5000], [0, -25]);
+  const midScroll = useTransform(scrollY, [0, 5000], [0, -45]);
+  const fgScroll = useTransform(scrollY, [0, 5000], [0, -70]);
 
   const bgY = useSpring(bgScroll, { stiffness: 50, damping: 20 });
   const midY = useSpring(midScroll, { stiffness: 50, damping: 20 });
   const fgY = useSpring(fgScroll, { stiffness: 50, damping: 20 });
 
+  const particleCount = prefersReducedMotion ? 8 : isLowPower ? 10 : 18;
+
   const particles = useMemo(() => {
-    return [...Array(30)].map((_, i) => {
-      const size = Math.random() * 11 + 3; // 3px to 14px
-      const layer = i < 12 ? 'bg' : i < 22 ? 'mid' : 'fg';
-      const color = COLORS[Math.floor(Math.random() * COLORS.length)];
-      
-      // Depth-based blur and speed multiplier
-      let blur = 0;
-      let speedMult = 1;
-      if (layer === 'bg') {
-        blur = Math.random() * 4 + 6; // 6-10px blur for bg
-        speedMult = 0.6;
-      } else if (layer === 'mid') {
-        blur = Math.random() * 3 + 2; // 2-5px blur for mid
-        speedMult = 1;
-      } else {
-        blur = Math.random() * 1.5; // Sharp for fg
-        speedMult = 1.4;
-      }
+    return Array.from({ length: particleCount }, (_, i) => {
+      const layer = i < Math.ceil(particleCount * 0.4) ? 'bg' : i < Math.ceil(particleCount * 0.75) ? 'mid' : 'fg';
+      const baseSize = layer === 'bg' ? 18 : layer === 'mid' ? 12 : 7;
+      const size = baseSize + ((i * 5) % 8);
+      const color = COLORS[i % COLORS.length];
+      const speedMult = layer === 'bg' ? 0.65 : layer === 'mid' ? 1 : 1.35;
+
+      // Deterministic pseudo-random spread for consistent SSR/CSR and zero layout jitter
+      const seedA = ((i * 37 + 13) % 97) / 97;
+      const seedB = ((i * 53 + 29) % 97) / 97;
+      const seedC = ((i * 71 + 41) % 97) / 97;
 
       return {
         id: i,
         layer,
         size,
         color,
-        blur,
-        initialX: Math.random() * 100,
-        initialY: Math.random() * 100,
-        driftX: (Math.random() - 0.5) * 120, // ±60px
-        driftY: (Math.random() - 0.5) * 160, // ±80px
-        oscAmp: 10 + Math.random() * 15,
-        duration: (20 + Math.random() * 20) / speedMult,
-        delay: Math.random() * -40,
-        breathDuration: 6 + Math.random() * 10,
-        rareGlow: Math.random() > 0.85 // Rare glow events
+        initialX: 4 + seedA * 92,
+        initialY: 4 + seedB * 92,
+        driftX: (seedC - 0.5) * 90,
+        driftY: (seedA - 0.5) * 120,
+        duration: (22 + seedB * 18) / speedMult,
+        delay: seedC * -24,
+        rareGlow: i % 6 === 0,
       };
     });
-  }, []);
+  }, [particleCount]);
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-[1] overflow-hidden">
+    <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-[1] overflow-hidden">
       {/* 1. Base Subtle Light Breathing */}
-      <motion.div 
-        animate={{ opacity: [0.05, 0.08, 0.05] }}
-        transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.03)_0%,transparent_70%)]"
-      />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.03)_0%,transparent_70%)]" />
 
-      {/* 2. Particles by Parallax Layer */}
+      {/* 2. GPU-composited soft radial particles (no dynamic CSS blur filter) */}
       {particles.map((p) => (
         <motion.div
           key={p.id}
@@ -77,48 +67,47 @@ export default function Atmosphere() {
             top: `${p.initialY}%`,
             width: p.size,
             height: p.size,
-            backgroundColor: p.color,
             borderRadius: '50%',
-            filter: `blur(${p.blur}px)`,
-            y: p.layer === 'bg' ? bgY : p.layer === 'mid' ? midY : fgY,
-            willChange: 'transform, opacity'
+            background: `radial-gradient(circle, ${p.color} 0%, transparent 72%)`,
+            y: prefersReducedMotion ? 0 : p.layer === 'bg' ? bgY : p.layer === 'mid' ? midY : fgY,
           }}
-          animate={{
-            translateX: [0, p.driftX, -p.driftX / 2, 0],
-            translateY: [0, p.driftY, p.driftY / 2, 0],
-            scale: [1, 1.15, 0.95, 1],
-            opacity: p.rareGlow ? [0.4, 1, 0.4] : [0.3, 0.6, 0.3],
-          }}
-          transition={{
-            translateX: {
-              duration: p.driftX ? p.duration : 0,
-              repeat: Infinity,
-              ease: "easeInOut",
-              delay: p.delay
-            },
-            translateY: {
-              duration: p.driftY ? p.duration * 1.2 : 0,
-              repeat: Infinity,
-              ease: "easeInOut",
-              delay: p.delay
-            },
-            scale: {
-              duration: p.breathDuration,
-              repeat: Infinity,
-              ease: "easeInOut"
-            },
-            opacity: {
-              duration: p.rareGlow ? 4 : p.duration * 0.8,
-              repeat: Infinity,
-              ease: "easeInOut"
-            }
-          }}
+          animate={
+            prefersReducedMotion
+              ? { opacity: 0.45 }
+              : {
+                  x: [0, p.driftX, -p.driftX / 2, 0],
+                  y: [0, p.driftY, p.driftY / 2, 0],
+                  opacity: p.rareGlow ? [0.35, 0.85, 0.35] : [0.25, 0.55, 0.25],
+                }
+          }
+          transition={
+            prefersReducedMotion
+              ? undefined
+              : {
+                  x: {
+                    duration: p.duration,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                    delay: p.delay,
+                  },
+                  y: {
+                    duration: p.duration * 1.2,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                    delay: p.delay,
+                  },
+                  opacity: {
+                    duration: p.rareGlow ? 5 : p.duration * 0.8,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                  },
+                }
+          }
         />
       ))}
 
-      {/* 3. Global Noise Texture Overlay */}
-      <div className="absolute inset-0 opacity-[0.03] mix-blend-overlay bg-[url('https://grainy-gradients.vercel.app/noise.svg')] bg-repeat" />
+      {/* 3. Local inline SVG film grain */}
+      <div className="absolute inset-0 opacity-[0.03] mix-blend-overlay film-grain" />
     </div>
   );
 }
-

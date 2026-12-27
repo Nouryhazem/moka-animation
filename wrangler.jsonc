@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moka-animation",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/admin", "/admin/*"]
+  },
+  "r2_buckets": [
+    {
+      "binding": "MOKA_BUCKET",
+      "bucket_name": "moka"
+    }
+  ],
+  "vars": {
+    "R2_PUBLIC_URL": "https://pub-b6238abcaaf441fbb270c18af88da13a.r2.dev"
+  }
+}

@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useDeviceCapabilities } from '../utils/videoManager';
 
 export default function CustomCursor() {
+  const { isTouch } = useDeviceCapabilities();
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [cursorType, setCursorType] = useState<'default' | 'view' | 'play'>('default');
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    if (isTouch) return;
+
     const handleMouseMove = (e: MouseEvent) => {
       setMousePos({ x: e.clientX, y: e.clientY });
       setIsVisible(true);
 
-      const target = e.target as HTMLElement;
-      const cursorAttr = target.closest('[data-cursor]')?.getAttribute('data-cursor');
-      
+      const target = e.target as HTMLElement | null;
+      const cursorAttr = target?.closest?.('[data-cursor]')?.getAttribute('data-cursor');
+
       if (cursorAttr === 'view') {
         setCursorType('view');
       } else if (cursorAttr === 'play') {
@@ -25,19 +29,22 @@ export default function CustomCursor() {
 
     const handleMouseLeave = () => setIsVisible(false);
 
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
     window.addEventListener('mouseleave', handleMouseLeave);
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseleave', handleMouseLeave);
     };
-  }, []);
+  }, [isTouch]);
+
+  if (isTouch) return null;
 
   return (
     <AnimatePresence>
       {isVisible && (
         <motion.div
+          aria-hidden="true"
           className="fixed top-0 left-0 z-[9999] pointer-events-none mix-blend-difference"
           animate={{
             x: mousePos.x,
@@ -52,7 +59,7 @@ export default function CustomCursor() {
         >
           <motion.div
             initial={{ scale: 0, opacity: 0 }}
-            animate={{ 
+            animate={{
               scale: cursorType === 'default' ? 1 : 4,
               opacity: 1,
             }}
@@ -61,7 +68,7 @@ export default function CustomCursor() {
           >
             {/* Main Cursor Dot */}
             <div className={`w-1.5 h-1.5 bg-white rounded-full transition-opacity duration-300 ${cursorType !== 'default' ? 'opacity-0' : 'opacity-100'}`} />
-            
+
             {/* Cursor Text */}
             <AnimatePresence mode="wait">
               {cursorType !== 'default' && (
@@ -76,7 +83,7 @@ export default function CustomCursor() {
                 </motion.span>
               )}
             </AnimatePresence>
-            
+
             {/* Outer Ring for interactive states */}
             {cursorType !== 'default' && (
               <motion.div

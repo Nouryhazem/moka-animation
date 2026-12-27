@@ -4,11 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import { Play, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import Magnetic from './Magnetic';
 import { useMedia } from '../context/MediaContext';
-import type { VideoSource } from '../types';
+import { BUNDLED_COVERS } from '../media/bundledAssets';
+import type { CategoryId, VideoSource } from '../types';
 import { releaseVideoElement, useDeviceCapabilities, videoPlaybackManager } from '../utils/videoManager';
 
 interface CategoryCardItem {
-  id: string;
+  id: CategoryId;
   label: string;
   previewImage: string;
   previewVideo: string;
@@ -172,6 +173,9 @@ function ProjectCard({
   const [isHovered, setIsHovered] = useState(false);
   const [videoLoaded, setVideoLoaded] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [activeCoverSrc, setActiveCoverSrc] = useState<string>(
+    cat.previewImage || BUNDLED_COVERS[cat.id]
+  );
   const [imageError, setImageError] = useState(false);
   const hasInitialized = useRef(false);
   const isCurrentlyHovered = useRef(false);
@@ -212,17 +216,18 @@ function ProjectCard({
   };
 
   const sourcesKey = cat.previewVideoSources.map((s) => s.src).join('|');
-  const hasValidCover = Boolean(cat.previewImage) && !imageError;
+  const hasValidCover = Boolean(activeCoverSrc) && !imageError;
 
   useEffect(() => {
     hasInitialized.current = false;
     setVideoLoaded(false);
     setVideoError(false);
+    setActiveCoverSrc(cat.previewImage || BUNDLED_COVERS[cat.id]);
     setImageError(false);
     if (videoRef.current && sourcesKey) {
       videoRef.current.load();
     }
-  }, [sourcesKey, cat.previewImage]);
+  }, [sourcesKey, cat.previewImage, cat.id]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -249,6 +254,11 @@ function ProjectCard({
     if (video && video.duration && !isNaN(video.duration)) {
       hasInitialized.current = true;
       video.currentTime = getTargetCoverTime(video.duration);
+    }
+  };
+
+  const handleVideoFrameReady = () => {
+    if (!videoError) {
       setVideoLoaded(true);
     }
   };
@@ -346,11 +356,18 @@ function ProjectCard({
       >
         {hasValidCover && (
           <motion.img
-            src={cat.previewImage}
+            src={activeCoverSrc}
             alt={cat.label}
-            loading="lazy"
+            loading="eager"
             decoding="async"
-            onError={() => setImageError(true)}
+            onError={() => {
+              const fallback = BUNDLED_COVERS[cat.id];
+              if (fallback && activeCoverSrc !== fallback) {
+                setActiveCoverSrc(fallback);
+              } else {
+                setImageError(true);
+              }
+            }}
             style={
               disable3DTransforms
                 ? undefined
@@ -374,8 +391,10 @@ function ProjectCard({
           <motion.video
             key={sourcesKey}
             ref={videoRef}
-            poster={hasValidCover ? cat.previewImage : undefined}
+            poster={hasValidCover ? activeCoverSrc : undefined}
             onLoadedMetadata={handleLoadedMetadata}
+            onLoadedData={handleVideoFrameReady}
+            onSeeked={handleVideoFrameReady}
             onError={() => setVideoError(true)}
             muted
             loop

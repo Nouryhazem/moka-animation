@@ -6,6 +6,7 @@ import {
   DEFAULT_R2_MEDIA_URL,
   normalizeBaseUrl,
 } from '../media/catalog';
+import { hydrateInventoryWithBundledAssets } from '../media/bundledAssets';
 import type { MediaInventory } from '../types';
 
 interface MediaContextValue {
@@ -22,9 +23,11 @@ const configuredBaseUrl = normalizeBaseUrl(
   import.meta.env.VITE_R2_MEDIA_URL || DEFAULT_R2_MEDIA_URL
 );
 
-const initialInventory: MediaInventory = createEmptyInventory(
-  configuredBaseUrl,
-  import.meta.env.DEV ? 'local-dev' : 'r2'
+const initialInventory: MediaInventory = hydrateInventoryWithBundledAssets(
+  createEmptyInventory(
+    configuredBaseUrl,
+    import.meta.env.DEV ? 'local-dev' : 'r2'
+  )
 );
 
 const CACHE_TTL_MS = 15_000;
@@ -72,16 +75,17 @@ async function fetchMediaInventoryDeduplicated(forceRefresh = false): Promise<Me
       );
     }
 
-    const data = (await response.json()) as MediaInventory;
+    const rawData = (await response.json()) as MediaInventory;
     if (
-      !data ||
-      !data.categories ||
-      typeof data.heroVideo !== 'string' ||
-      !Array.isArray(data.floating)
+      !rawData ||
+      !rawData.categories ||
+      typeof rawData.heroVideo !== 'string' ||
+      !Array.isArray(rawData.floating)
     ) {
       throw new Error('Invalid media inventory payload received from /api/media.');
     }
 
+    const data = hydrateInventoryWithBundledAssets(rawData);
     cachedMedia = data;
     hasAuthoritativeCache = true;
     cachedAt = Date.now();
@@ -102,9 +106,10 @@ async function fetchMediaInventoryDeduplicated(forceRefresh = false): Promise<Me
 }
 
 function buildRecoveryFallbackInventory(): MediaInventory {
-  return import.meta.env.DEV
+  const base = import.meta.env.DEV
     ? buildDevFallbackInventory(configuredBaseUrl)
     : buildProdFallbackInventory(configuredBaseUrl);
+  return hydrateInventoryWithBundledAssets(base);
 }
 
 const MediaContext = createContext<MediaContextValue>({
